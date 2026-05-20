@@ -1,12 +1,15 @@
 #pragma once
 
+#include <cstdint>
 #include <deque>
+#include <map>
+#include <memory>
+#include <vector>
 
 #include <opencv2/core.hpp>
-#include <ros/ros.h>
 #include <ceres/ceres.h>
 #include <ceres/cubic_interpolation.h>
-#include <dvs_msgs/Event.h>
+#include <rclcpp/rclcpp.hpp>
 
 
 namespace tracker
@@ -15,8 +18,23 @@ namespace tracker
 struct Patch; //forward decl
 using Patches = std::vector<Patch>; //forward decl
 
-using EventBuffer = std::deque<dvs_msgs::Event>;
-using ImageBuffer = std::map<ros::Time, cv::Mat>;
+using Time = rclcpp::Time;
+
+inline Time makeTime(int64_t nanoseconds)
+{
+    return Time(nanoseconds, RCL_ROS_TIME);
+}
+
+struct Event
+{
+    uint16_t x;
+    uint16_t y;
+    Time ts;
+    bool polarity;
+};
+
+using EventBuffer = std::deque<Event>;
+using ImageBuffer = std::map<Time, cv::Mat>;
 
 }
 
@@ -26,7 +44,7 @@ namespace viewer
 struct FeatureTrackData
 {
     tracker::Patches patches;
-    ros::Time t, t_init;
+    tracker::Time t, t_init;
     cv::Mat image;
 };
 
@@ -63,7 +81,7 @@ struct OptimizerDatum
     int ref_counter_;
 };
 
-using OptimizerData = std::map<ros::Time, OptimizerDatum>;
+using OptimizerData = std::map<tracker::Time, OptimizerDatum>;
 
 }
 

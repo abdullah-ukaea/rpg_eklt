@@ -1,10 +1,9 @@
 #pragma once
 
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <gflags/gflags.h>
-#include <sensor_msgs/Image.h>
-#include <dvs_msgs/EventArray.h>
-#include <image_transport/image_transport.h>
+#include <event_camera_msgs/msg/event_packet.hpp>
+#include <sensor_msgs/msg/image.hpp>
 
 #include <deque>
 #include <mutex>
@@ -28,7 +27,7 @@ namespace tracker
 class Tracker
 {
 public:
-    Tracker(ros::NodeHandle &nh, viewer::Viewer &viewer);
+    Tracker(rclcpp::Node::SharedPtr node, viewer::Viewer &viewer);
 private:
     /**
    * @brief Initializes a viewer and optimizer with the first image. Also extracts first features.
@@ -43,9 +42,9 @@ private:
      * @brief Blocks while there are no events in buffer
      * @param next event
     */ 
-    inline void waitForEvent( dvs_msgs::Event& ev)
+    inline void waitForEvent(Event& ev)
     {
-        static ros::Rate r(100);
+        static rclcpp::Rate r(100);
 
         while (true)
         {
@@ -69,7 +68,7 @@ private:
     /**
     * @brief Always assigns image to the first image before time  t_start
     */
-    inline bool updateFirstImageBeforeTime(ros::Time t_start, ImageBuffer::iterator& current_image_it)
+    inline bool updateFirstImageBeforeTime(Time t_start, ImageBuffer::iterator& current_image_it)
     {
         bool next_image = false;
         auto next_image_it = current_image_it;
@@ -109,7 +108,7 @@ private:
     /**
      * @brief update a patch with the new event
      */
-    void updatePatch(Patch& patch, const dvs_msgs::Event &event);
+    void updatePatch(Patch& patch, const Event &event);
     /**
      * @brief reset patches that have been lost.
      */
@@ -150,13 +149,13 @@ private:
     /**
      * @brief ros callbacks for images and events
      */
-    void eventsCallback(const dvs_msgs::EventArray::ConstPtr& msg);
-    void imageCallback(const sensor_msgs::Image::ConstPtr& msg);
+    void eventsCallback(const event_camera_msgs::msg::EventPacket::ConstSharedPtr msg);
+    void imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr msg);
     /**
      * @brief Insert an event in the buffer while keeping the buffer sorted
      * This uses insertion sort as the events already come almost always sorted
      */
-    inline void insertEventInSortedBuffer(const dvs_msgs::Event& e)
+    inline void insertEventInSortedBuffer(const Event& e)
     {
         std::unique_lock<std::mutex> lock(events_mutex_);
         events_.push_back(e);
@@ -179,17 +178,16 @@ private:
 
     // pointers to most recent image and time
     ImageBuffer::iterator current_image_it_;
-    ros::Time most_current_time_;
+    Time most_current_time_;
     
     // buffers for images and events
     EventBuffer events_;
     ImageBuffer images_;
 
     // ros
-    ros::Subscriber event_sub_;
-    image_transport::Subscriber image_sub_;
-    image_transport::ImageTransport it_;
-    ros::NodeHandle nh_;
+    rclcpp::Subscription<event_camera_msgs::msg::EventPacket>::SharedPtr event_sub_;
+    rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
+    rclcpp::Node::SharedPtr node_;
 
     // patch parameters
     Patches patches_;

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <ros/ros.h>
-
 #include "error.h"
 #include "patch.h"
 #include "types.h"
@@ -22,7 +20,7 @@ struct Optimizer
      * @brief Counts how many features are using the current image with timestamp time. 
      * If none are using it, free the memory.
      */
-    void decrementCounter(ros::Time& time);
+    void decrementCounter(tracker::Time& time);
 
     /**
      * @ brief precomputes log gradients of the image

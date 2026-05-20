@@ -1,5 +1,9 @@
-#include <ros/ros.h>
+#include <rclcpp/rclcpp.hpp>
 #include <gflags/gflags.h>
+#include <glog/logging.h>
+
+#include <string>
+#include <vector>
 
 #include "viewer.h"
 #include "tracker.h"
@@ -63,19 +67,29 @@ DEFINE_bool(display_feature_patches, false, \
 int main(int argc, char** argv)
 {
   google::InitGoogleLogging(argv[0]);
-  google::ParseCommandLineFlags(&argc, &argv, true);
+
+  std::vector<std::string> non_ros_args = rclcpp::remove_ros_arguments(argc, argv);
+  std::vector<char*> gflags_args;
+  gflags_args.reserve(non_ros_args.size());
+  for (auto& arg : non_ros_args)
+  {
+    gflags_args.push_back(arg.data());
+  }
+  int gflags_argc = static_cast<int>(gflags_args.size());
+  char** gflags_argv = gflags_args.data();
+  google::ParseCommandLineFlags(&gflags_argc, &gflags_argv, true);
   google::InstallFailureSignalHandler();
   FLAGS_alsologtostderr = true;
   FLAGS_colorlogtostderr = true;
 
-  ros::init(argc, argv, "eklt");
-  ros::NodeHandle nh;
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<rclcpp::Node>("eklt");
 
-  viewer::Viewer viewer(nh);
-  tracker::Tracker tracker(nh, viewer);
+  viewer::Viewer viewer(node);
+  tracker::Tracker tracker(node, viewer);
 
-  ros::spin();
-
+  rclcpp::spin(node);
+  rclcpp::shutdown();
 
   return 0;
 }

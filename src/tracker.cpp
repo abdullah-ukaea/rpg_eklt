@@ -1,9 +1,14 @@
 #include <thread>
+#include <functional>
 
 #include <opencv2/core/core.hpp>
 #include <opencv2/imgproc/imgproc.hpp>
-#include <cv_bridge/cv_bridge.h>
+#include <cv_bridge/cv_bridge.hpp>
 #include <opencv2/video/tracking.hpp>
+#include <event_camera_codecs/decoder_factory.h>
+#include <event_camera_codecs/event_processor.h>
+#include <glog/logging.h>
+#include <sensor_msgs/image_encodings.hpp>
 
 #include "tracker.h"
 
@@ -31,11 +36,15 @@ DECLARE_double(k);
 namespace tracker
 {
 
-Tracker::Tracker(ros::NodeHandle &nh, viewer::Viewer &viewer)
-    : nh_(nh), got_first_image_(false), sensor_size_(0,0), viewer_ptr_(&viewer), it_(nh)
+Tracker::Tracker(rclcpp::Node::SharedPtr node, viewer::Viewer &viewer)
+    : got_first_image_(false), sensor_size_(0,0), viewer_ptr_(&viewer), node_(node)
 {
-    event_sub_ = nh_.subscribe("events", 10, &Tracker::eventsCallback, this);
-    image_sub_ = it_.subscribe("images", 1, &Tracker::imageCallback, this);
+    event_sub_ = node_->create_subscription<event_camera_msgs::msg::EventPacket>(
+        "events", rclcpp::SensorDataQoS(),
+        std::bind(&Tracker::eventsCallback, this, std::placeholders::_1));
+    image_sub_ = node_->create_subscription<sensor_msgs::msg::Image>(
+        "images", rclcpp::SensorDataQoS(),
+        std::bind(&Tracker::imageCallback, this, std::placeholders::_1));
 
     std::thread eventProcessingThread(&Tracker::processEvents, this);
     eventProcessingThread.detach();
@@ -43,7 +52,7 @@ Tracker::Tracker(ros::NodeHandle &nh, viewer::Viewer &viewer)
 
 void Tracker::waitForFirstImage(ImageBuffer::iterator& current_image_it)
 {
-    ros::Rate r(30);
+    rclcpp::Rate r(30);
     while (!got_first_image_)
     {
         r.sleep();
@@ -134,10 +143,10 @@ void Tracker::processEvents()
     // initializes patches and viewer
     init(current_image_it_);
 
-    dvs_msgs::Event ev;
+    Event ev;
     int prev_num_features_tracked = 0;
     int viewer_counter = 0;
-    while (ros::ok())
+    while (rclcpp::ok())
     {
         // blocks until first event is found
         waitForEvent(ev);
@@ -187,7 +196,7 @@ void Tracker::processEvents()
     }
 }
 
-void Tracker::updatePatch(Patch& patch, const dvs_msgs::Event &event)
+void Tracker::updatePatch(Patch& patch, const Event &event)
 {
     // if patch is lost or event does not fall within patch
     // or the event has occurred before the most recent patch timestamp
@@ -210,7 +219,7 @@ void Tracker::updatePatch(Patch& patch, const dvs_msgs::Event &event)
     patch.getEventFramesAndReset(event_frame);
 
     // bootstrap using the events
-    ros::Time t_prev = patch.t_curr_;
+    Time t_prev = patch.t_curr_;
     if (!patch.initialized_ && FLAGS_bootstrap == "events")
         bootstrapFeatureEvents(patch, event_frame);
 
@@ -218,7 +227,7 @@ void Tracker::updatePatch(Patch& patch, const dvs_msgs::Event &event)
     optimizer_.optimizeParameters(event_frame, patch);
 
     if (tracks_file_.is_open())
-        tracks_file_ << patch.id_ << " " << patch.t_curr_ << " " << patch.center_.x << " " << patch.center_.y << std::endl;
+        tracks_file_ << patch.id_ << " " << std::fixed << std::setprecision(9) << patch.t_curr_.seconds() << " " << patch.center_.x << " " << patch.center_.y << std::endl;
 
     setBatchSize(patch, patch_gradients_[&patch - &patches_[0]].first, patch_gradients_[&patch - &patches_[0]].second, FLAGS_displacement_px);
 
@@ -342,14 +351,14 @@ void Tracker::extractPatches(Patches &patches, const int& num_patches, const Ima
                             FLAGS_k);
 
     // initialize patches centered at the features with an initial pixel warp
-    VLOG(1) << "Extracted " << features.size() << " new features on image at t=" << std::setprecision(15) << image_it->first.toSec() << " s.";
+    VLOG(1) << "Extracted " << features.size() << " new features on image at t=" << std::setprecision(15) << image_it->first.seconds() << " s.";
     for (int i=0; i<features.size(); i++)
     {
         const cv::Point2f &feature = features[i];
         patches.emplace_back(feature, image_it->first);
         Patch &patch = patches[patches.size()-1];
         if (tracks_file_.is_open())
-            tracks_file_ << patch.id_ << " " << patch.t_curr_ << " " << patch.center_.x << " " << patch.center_.y << std::endl;
+            tracks_file_ << patch.id_ << " " << std::fixed << std::setprecision(9) << patch.t_curr_.seconds() << " " << patch.center_.x << " " << patch.center_.y << std::endl;
     }
 }
 
@@ -386,7 +395,7 @@ void Tracker::bootstrapFeatureKLT(Patch& patch, const cv::Mat& last_image, const
         patch.initialized_ = true;
         patch.t_curr_ = current_image_it_->first;
         if (tracks_file_.is_open())
-            tracks_file_ << patch.id_ << " " << patch.t_curr_ << " " << patch.center_.x << " " << patch.center_.y << std::endl;
+            tracks_file_ << patch.id_ << " " << std::fixed << std::setprecision(9) << patch.t_curr_.seconds() << " " << patch.center_.x << " " << patch.center_.y << std::endl;
     }
 }
 
@@ -415,7 +424,7 @@ void Tracker::bootstrapFeatureEvents(Patch& patch, const cv::Mat& event_frame)
     patch.initialized_ = true;
 }
 
-void Tracker::eventsCallback(const dvs_msgs::EventArray::ConstPtr& msg)
+void Tracker::eventsCallback(const event_camera_msgs::msg::EventPacket::ConstSharedPtr msg)
 {
     if (!got_first_image_)
     {
@@ -425,15 +434,49 @@ void Tracker::eventsCallback(const dvs_msgs::EventArray::ConstPtr& msg)
 
     if (sensor_size_.width <= 0)
         sensor_size_ = cv::Size(msg->width, msg->height);
-    
-    for (const dvs_msgs::Event& e : msg->events)
+
+    class EventProcessor : public event_camera_codecs::EventProcessor
     {
-        insertEventInSortedBuffer(e);
+    public:
+        explicit EventProcessor(std::function<void(uint64_t, uint16_t, uint16_t, uint8_t)> callback)
+            : callback_(std::move(callback)) {}
+
+        void eventCD(uint64_t sensor_time, uint16_t ex, uint16_t ey, uint8_t polarity) override
+        {
+            callback_(sensor_time, ex, ey, polarity);
+        }
+
+        bool eventExtTrigger(uint64_t, uint8_t, uint8_t) override
+        {
+            return true;
+        }
+
+        void finished() override {}
+        void rawData(const char*, size_t) override {}
+
+    private:
+        std::function<void(uint64_t, uint16_t, uint16_t, uint8_t)> callback_;
+    };
+
+    EventProcessor processor([this](uint64_t sensor_time, uint16_t x, uint16_t y, uint8_t polarity) {
+        Event event{x, y, makeTime(static_cast<int64_t>(sensor_time)), polarity != 0};
+        insertEventInSortedBuffer(event);
+    });
+
+    event_camera_codecs::DecoderFactory<event_camera_msgs::msg::EventPacket, EventProcessor> decoder_factory;
+    auto* decoder = decoder_factory.getInstance(*msg);
+    if (decoder == nullptr)
+    {
+        RCLCPP_ERROR(node_->get_logger(), "No event_camera_codecs decoder for encoding '%s'.", msg->encoding.c_str());
+        return;
     }
 
+    while (decoder->decode(*msg, &processor))
+    {
+    }
 }
 
-void Tracker::imageCallback(const sensor_msgs::Image::ConstPtr &msg)
+void Tracker::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr msg)
 {   
     if (sensor_size_.width <= 0)
         sensor_size_ = cv::Size(msg->width, msg->height);
@@ -446,18 +489,18 @@ void Tracker::imageCallback(const sensor_msgs::Image::ConstPtr &msg)
     }
     catch (cv_bridge::Exception& e)
     {
-        ROS_ERROR("cv_bridge exception: %s", e.what());
+        RCLCPP_ERROR(node_->get_logger(), "cv_bridge exception: %s", e.what());
         return;
     }
 
     // wait for the image after FLAGS_first_image_t
-    if (cv_ptr->header.stamp.toSec() < FLAGS_first_image_t)
+    if (rclcpp::Time(cv_ptr->header.stamp).seconds() < FLAGS_first_image_t)
     {
         return;
     }
 
     std::unique_lock<std::mutex> images_lock(images_mutex_);
-    images_.insert(std::make_pair(msg->header.stamp, cv_ptr->image.clone()));
+    images_.insert(std::make_pair(rclcpp::Time(msg->header.stamp), cv_ptr->image.clone()));
 }
 
 } // namespace

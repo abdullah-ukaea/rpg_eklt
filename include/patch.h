@@ -7,7 +7,6 @@
 #include <opencv2/core.hpp>
 #include <gflags/gflags.h>
 #include <opencv2/imgproc/imgproc.hpp>
-#include <dvs_msgs/Event.h>
 
 #include "error.h"
 #include "types.h"
@@ -35,7 +34,7 @@ struct Patch
    * @param half_size half size of the patch side length
    * @param t_init time stamp of the image where the corner was extracted
    */
-    Patch(cv::Point2d center, ros::Time t_init):
+    Patch(cv::Point2d center, Time t_init):
         init_center_(center), flow_angle_(0), t_init_(t_init), t_curr_(t_init), event_counter_(0), color_(0, 0, 255),
         lost_(false), initialized_(false), tracking_quality_(1)
     {
@@ -48,7 +47,7 @@ struct Patch
         reset(init_center_, t_init);
     }
 
-    Patch() : Patch(cv::Point2f(-1,-1), ros::Time::now())
+    Patch() : Patch(cv::Point2f(-1,-1), makeTime(0))
     {
         // contstructor for initializing lost features
         lost_ = true;
@@ -66,7 +65,7 @@ struct Patch
    * @brief insert an event in the event frame of the patch, incrementing the corresponding pixel by the polarity of the
    * event.
    */
-    inline void insert(const dvs_msgs::Event& event)
+    inline void insert(const Event& event)
     {
         event_buffer_.push_front(event);
 
@@ -101,7 +100,7 @@ struct Patch
         int iterations =  batch_size_< event_buffer_.size() ? batch_size_-1 : event_buffer_.size()-1;
         for (int i=0; i<iterations; i++)
         {
-            dvs_msgs::Event &e = event_buffer_[i];
+            Event &e = event_buffer_[i];
 
             if (!contains(e.x, e.y))
                 continue;
@@ -120,14 +119,14 @@ struct Patch
         }
 
         // timstamp the image at the middle of the event batch
-        t_curr_ = ros::Time(0.5*(event_buffer_[0].ts.toSec() + event_buffer_[iterations].ts.toSec()));
+        t_curr_ = makeTime(static_cast<int64_t>(1e9 * 0.5 * (event_buffer_[0].ts.seconds() + event_buffer_[iterations].ts.seconds())));
         event_counter_ = 0;
     }
 
     /**
      * @brief resets patch after it has been lost. 
      */
-    inline void reset(cv::Point2d init_center, ros::Time t)
+    inline void reset(cv::Point2d init_center, Time t)
     {
         // reset feature after it has been lost
         event_counter_ = 0;
@@ -162,8 +161,8 @@ struct Patch
 
     int event_counter_;
 
-    ros::Time t_init_;
-    ros::Time t_curr_;
+    Time t_init_;
+    Time t_curr_;
 
     double tracking_quality_;
     cv::Scalar color_;
@@ -174,7 +173,7 @@ struct Patch
     bool lost_;
     bool initialized_;
 
-    std::deque<dvs_msgs::Event> event_buffer_;
+    std::deque<Event> event_buffer_;
 };
 
 }

@@ -1,7 +1,8 @@
 #include <thread>
 
-#include <cv_bridge/cv_bridge.h>
+#include <cv_bridge/cv_bridge.hpp>
 #include <gflags/gflags.h>
+#include <glog/logging.h>
 
 #include "viewer.h"
 
@@ -19,17 +20,17 @@ DECLARE_bool(display_feature_patches);
 namespace viewer
 {
 
-Viewer::Viewer(ros::NodeHandle& nh)
-    : nh_(nh), got_first_image_(false), it_(nh)
+Viewer::Viewer(rclcpp::Node::SharedPtr node)
+    : node_(node), got_first_image_(false)
 {
 }
 
 Viewer::~Viewer()
 {
-    tracks_pub_.shutdown();
+    tracks_pub_.reset();
 }
 
-void Viewer::setViewData(tracker::Patches &patches, ros::Time &t, 
+void Viewer::setViewData(tracker::Patches &patches, tracker::Time &t, 
                          tracker::ImageBuffer::iterator image_it)
 {
     // copy all patches data to feature_track_data_. This is later used to generate a preview of the feature tracks.
@@ -53,10 +54,10 @@ void Viewer::setViewData(tracker::Patches &patches, ros::Time &t,
     got_first_image_ = got_first_image_ || true;
 }
 
-void Viewer::initViewData(ros::Time t)
+void Viewer::initViewData(tracker::Time t)
 {
     // start viewer thread and publisher and allocate memory for feature_track_data_
-    tracks_pub_ = it_.advertise("feature_tracks", 1);
+    tracks_pub_ = node_->create_publisher<sensor_msgs::msg::Image>("feature_tracks", rclcpp::QoS(1));
 
     std::thread viewerThread(&Viewer::displayTracks, this);
     viewerThread.detach();
@@ -67,23 +68,23 @@ void Viewer::initViewData(ros::Time t)
     feature_track_data_.t_init = t;
 }
 
-void Viewer::publishImage(cv::Mat image, ros::Time stamp, std::string encoding, image_transport::Publisher pub)
+void Viewer::publishImage(cv::Mat image, tracker::Time stamp, std::string encoding, rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr pub)
 {
     // helper for publishing images
     static cv_bridge::CvImage cv_image;
 
     cv_image.encoding = encoding;
     cv_image.image = image.clone();
-    cv_image.header.stamp = stamp;
+    cv_image.header.stamp = static_cast<builtin_interfaces::msg::Time>(stamp);
 
-    pub.publish(cv_image.toImageMsg());
+    pub->publish(*cv_image.toImageMsg());
 }
 
 void Viewer::displayTracks()
 {
-    ros::Rate r(30);
+    rclcpp::Rate r(30);
     
-    while (ros::ok())
+    while (rclcpp::ok())
     {
         //if the first image was not yet received do not do anything
         // otherwise prepare feature tracking preview
@@ -96,7 +97,7 @@ void Viewer::displayTracks()
         // generate image with features and processed rates
         std::lock_guard<std::mutex> lock(data_mutex_);
         drawOnImage(feature_track_data_, feature_track_view_, feature_track_data_.image);
-        publishImage(feature_track_view_, ros::Time::now(), "bgr8", tracks_pub_);
+        publishImage(feature_track_view_, node_->now(), "bgr8", tracks_pub_);
         }
     }
 }
@@ -112,14 +113,14 @@ void Viewer::drawOnImage(FeatureTrackData& data, cv::Mat& view, cv::Mat& image)
 
     //convert to grayscale to 3channel U8
     cv::Mat c_image;
-    cv::cvtColor(image, c_image, CV_GRAY2BGR);
+    cv::cvtColor(image, c_image, cv::COLOR_GRAY2BGR);
 
     cv::Size size(scale*c_image.size[1], scale*c_image.size[0]);
     cv::resize(c_image, view, size, 0,0,cv::INTER_NEAREST);
 
     // draw timestamp
-    std::string time_string = "t = " + std::to_string(data.t.toSec() - data.t_init.toSec());
-    cv::putText(view, time_string, scale * (cv::Point(image.size[1], image.size[0]) - cv::Point(140,2)), cv::FONT_HERSHEY_COMPLEX_SMALL, scale*.7, cvScalar(0,255,255), 1, CV_AA);
+    std::string time_string = "t = " + std::to_string(data.t.seconds() - data.t_init.seconds());
+    cv::putText(view, time_string, scale * (cv::Point(image.size[1], image.size[0]) - cv::Point(140,2)), cv::FONT_HERSHEY_COMPLEX_SMALL, scale*.7, cvScalar(0,255,255), 1, cv::LINE_AA);
 
     // draw patches
     for (int i=0; i<data.patches.size(); i++)
@@ -166,7 +167,7 @@ void Viewer::drawOnImage(FeatureTrackData& data, cv::Mat& view, cv::Mat& image)
         // draw feature ids
         cv::Point text_pos = cv::Point(patch.center_.x-half_patch_size+2, patch.center_.y-half_patch_size+8);
         if (FLAGS_display_feature_id)
-            cv::putText(view, std::to_string(i), scale*text_pos, cv::FONT_HERSHEY_COMPLEX_SMALL, scale * 0.4, cvScalar(255,0,0), 2, CV_AA);
+            cv::putText(view, std::to_string(i), scale*text_pos, cv::FONT_HERSHEY_COMPLEX_SMALL, scale * 0.4, cvScalar(255,0,0), 2, cv::LINE_AA);
     }
 
 }

@@ -1,5 +1,6 @@
 
 #include <gflags/gflags.h>
+#include <glog/logging.h>
 
 #include "optimizer.h"
 
@@ -15,7 +16,6 @@ Optimizer::Optimizer() :
          patch_size_(FLAGS_patch_size)
 {
     prob_options.cost_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
-    prob_options.local_parameterization_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
     prob_options.loss_function_ownership = ceres::DO_NOT_TAKE_OWNERSHIP;
 
     solver_options.minimizer_progress_to_stdout = false;
@@ -35,7 +35,7 @@ Optimizer::~Optimizer()
     delete cost_function_;
 }
 
-void Optimizer::decrementCounter(ros::Time& time)
+void Optimizer::decrementCounter(tracker::Time& time)
 {
     // keep track of reference counter to release gradient data
     if (optimizer_data_.find(time) == optimizer_data_.end())
@@ -80,8 +80,9 @@ bool Optimizer::precomputeLogImageArray(const tracker::Patches& patches, const t
     }
 
     // store this for later use
-    const ros::Time& t = image_it->first;
+    const tracker::Time& t = image_it->first;
     optimizer_data_[t] = OptimizerDatum(grad, image_it->second, patches.size());
+    return true;
 }
 
 void Optimizer::optimizeParameters(const cv::Mat &event_frame, tracker::Patch &patch)
