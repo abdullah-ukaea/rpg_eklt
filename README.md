@@ -23,28 +23,34 @@ details can be found in the [paper](http://rpg.ifi.uzh.ch/docs/IJCV19_Gehrig.pdf
 
 ## Installation
 
-This code was tested on [ROS melodic](http://wiki.ros.org/melodic/Installation) and [ROS kinetic](http://wiki.ros.org/kinetic/Installation).
-Install [catkin tools](http://catkin-tools.readthedocs.org/en/latest/installing.html) and [vcstool](https://github.com/dirk-thomas/vcstool) if needed:
+This ROS2 port is intended for Ubuntu 24.04 with ROS2 Jazzy. 
 
-    sudo apt install python-catkin-tools python-vcstool
+Install the common build tools and native libraries used by EKLT:
 
-Create a new catkin workspace if needed:
+```bash
+sudo apt update
+sudo apt install -y \
+    python3-colcon-common-extensions \
+    python3-rosdep \
+    python3-vcstool \
+    libceres-dev \
+    libgflags-dev \
+    libgoogle-glog-dev \
+    libopencv-dev
+```
 
-    mkdir -p catkin_ws/src
-    cd catkin_ws
-    catkin config --init --mkdirs --extend /opt/ros/melodic  --cmake-args -DCMAKE_BUILD_TYPE=Release
-    
-Then clone the repo and all its dependencies using vcs-import
-    
-    cd src
-    git clone git@github.com:uzh-rpg/rpg_eklt.git
-    vcs-import < rpg_eklt/dependencies.yaml
+Import and build:
 
-Finally, build the project and then source the workspace
-    
-    catkin build eklt
-    source ~/catkin_ws/devel/setup.bash
-    
+```bash
+cd /path/to/your/workspace
+sudo rosdep init
+rosdep update --rosdistro jazzy
+rosdep install --from-paths src --ignore-src -r -y --rosdistro jazzy
+source /opt/ros/jazzy/setup.bash
+colcon build 
+source install/setup.bash
+```
+
 ## Running Example
 
 Download [boxes_6dof](http://rpg.ifi.uzh.ch/datasets/davis/boxes_6dof.bag) from the [Event Camera Dataset](http://rpg.ifi.uzh.ch/davis_data.html) which was recorded using the [DVS ROS driver](https://github.com/uzh-rpg/rpg_dvs_ros) into a new directory
