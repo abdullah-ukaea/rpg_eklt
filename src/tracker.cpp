@@ -477,7 +477,7 @@ void Tracker::eventsCallback(const event_camera_msgs::msg::EventPacket::ConstSha
 }
 
 void Tracker::imageCallback(const sensor_msgs::msg::Image::ConstSharedPtr msg)
-{   
+{
     if (sensor_size_.width <= 0)
         sensor_size_ = cv::Size(msg->width, msg->height);
     

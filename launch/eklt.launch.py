@@ -14,7 +14,7 @@ def generate_launch_description():
         DeclareLaunchArgument("events_topic", default_value="/event_camera/events"),
         DeclareLaunchArgument("images_topic", default_value="/event_camera/image_raw"),
         DeclareLaunchArgument("tracks_file_txt", default_value=""),
-        DeclareLaunchArgument("v", default_value="0"),
+        DeclareLaunchArgument("v", default_value="50"),
         Node(
             package="eklt",
             executable="eklt_node",
